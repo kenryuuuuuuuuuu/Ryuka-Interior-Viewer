@@ -156,6 +156,47 @@ function woodTexture(){
   return texture;
 }
 let woodMap = null;
+// 木の大判パネル（2026-12-15、施工会社のモデルルームの天井の雰囲気）。長手が東西の182×91cmの板を、目地をそろえて並べる。
+// 板の格子は建物の座標の原点から（自宅LDKの勾配天井 x7.28〜12.74・z2.73〜6.37 は、ちょうど3枚×4列になる）。
+// 1枚の絵に3枚×4列を描き、板ごとに濃さと木目を変える。乱数は固定の種で、開くたびに柄が変わらない。
+const PANEL = {length: 1.82, width: 0.91, cols: 3, rows: 4, seam: 0.006, edge: 0.012, seamColor: '#3d2e22'};
+function panelTexture(){
+  const size = 2048, canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d'), pw = size/PANEL.cols, ph = size/PANEL.rows;
+  let seed = 20261215;
+  const random = ()=>{ seed = (seed*1664525 + 1013904223) % 4294967296; return seed/4294967296; };
+  for(let row = 0; row < PANEL.rows; row++) for(let col = 0; col < PANEL.cols; col++){
+    const x0 = col*pw, y0 = row*ph, shade = 238 + Math.floor(random()*13);
+    g.save(); g.beginPath(); g.rect(x0, y0, pw, ph); g.clip();
+    g.fillStyle = `rgb(${shade},${shade - 1},${shade - 4})`; g.fillRect(x0, y0, pw, ph);
+    for(let i = 0; i < 60; i++){   // 板の長手（東西）にゆるく流れる、淡い木目
+      const y = y0 + random()*ph, bend = (random() - 0.5)*ph*0.10, dark = random() < 0.7;
+      g.strokeStyle = dark ? `rgba(92,58,24,${0.012 + random()*0.03})` : `rgba(255,255,255,${0.04 + random()*0.08})`;
+      g.lineWidth = 2 + random()*(dark ? 7 : 14);
+      g.beginPath(); g.moveTo(x0, y); g.bezierCurveTo(x0 + pw*0.33, y + bend, x0 + pw*0.66, y - bend, x0 + pw, y + bend*0.3); g.stroke();
+    }
+    g.restore();
+  }
+  g.fillStyle = PANEL.seamColor;   // 目地。絵の端の線は、隣の絵と半分ずつで1本になる
+  const sx = PANEL.seam/(PANEL.cols*PANEL.length)*size, sy = PANEL.seam/(PANEL.rows*PANEL.width)*size;
+  for(let col = 0; col <= PANEL.cols; col++) g.fillRect(col*pw - sx/2, 0, sx, size);
+  for(let row = 0; row <= PANEL.rows; row++) g.fillRect(0, row*ph - sy/2, size, sy);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;   // 天井は浅い角度で見るので、細い目地がぼけないようにする
+  return texture;
+}
+let panelMap = null, panelSeamMat = null;
+const isPanel = material=>!!panelMap && material.map === panelMap;
+// パネルの柄は、面の形によらず建物の座標（x・z）で貼る
+function mapPanels(mesh){
+  mesh.updateMatrix();
+  const pos = mesh.geometry.attributes.position, uv = mesh.geometry.attributes.uv, v = new THREE.Vector3(), [ox, oz] = toScene(0, 0);
+  for(let i = 0; i < uv.count; i++){
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrix);
+    uv.setXY(i, (v.x - ox)/(PANEL.cols*PANEL.length), -(v.z - oz)/(PANEL.rows*PANEL.width));
+  }
+}
 // 面の向きごとの陰影（候補の色にかける係数）。この画面の照明は白模型を白く見せる強さで、
 // 照明を受ける素材だと中間色が白飛びする（床は約1.7倍・天井は0.75倍）。色を見比べる目的のため、
 // 仕上げの面は照明を受けない素材で「候補の色そのもの」を出し、形がわかる程度の陰影だけ付ける。
@@ -166,6 +207,7 @@ function materialFor(candidate, shade){
   if(!materials.has(key)){
     const options = {color: new THREE.Color('#' + candidate.colorHex).multiplyScalar(shade), side: THREE.DoubleSide};
     if(candidate.pattern === 'wood') options.map = woodMap || (woodMap = woodTexture());
+    if(candidate.pattern === 'panel') options.map = panelMap || (panelMap = panelTexture());
     if(candidate.pattern === 'tile') options.map = tileMap;   // 本体の30cm角タイルの模様
     materials.set(key, new THREE.MeshBasicMaterial(options));
   }
@@ -257,6 +299,34 @@ function addFloorSkin(room, material){
 }
 // which: 'flat'＝勾配天井の部屋の平らな部分だけ（キッチン側）、'sloped'＝勾配の部分だけ、省くと天井全体
 function addCeilingSkin(room, material, which){
+  const first = group.children.length;
+  addCeilingFaces(room, material, which);
+  if(isPanel(material)){
+    group.children.slice(first).forEach(mapPanels);
+    addPanelEdges(room);
+  }
+}
+// パネルの天井の、壁との境の細い影の線（見切り）。勾配天井の部分だけ
+function addPanelEdges(room){
+  const mat = panelSeamMat || (panelSeamMat = new THREE.MeshBasicMaterial({color: new THREE.Color(PANEL.seamColor), side: THREE.DoubleSide}));
+  const pieces = room.level === 1 ? SLOPED_CEILING_PIECES.filter(p=>p.roomId === room.id && p.sloped) : [];
+  const y = (p, z)=>yAtHiraya(z, p.base, p.pitch) - p.roofThickness/2 - CEILING_ALLOWANCE - 0.024;
+  for(const {info} of walls.filter(w=>w.surface.roomId === room.id)){
+    // 開口の上でも線が切れないよう、壁の区切りごとでなく部屋の辺いっぱいに引く
+    const segs = (wallSegmentsByLevel[room.level] || []).filter(s=>s.orientation === info.orientation
+      && Math.abs(s.at - info.at) < 0.05 && s.guardHeight === undefined && s.to > info.from + 0.01 && s.from < info.to - 0.01);
+    if(!segs.length) continue;
+    const face = info.side*Math.max(...segs.map(s=>info.side*s.at + s.thick/2 + 0.004)), inner = face + info.side*PANEL.edge;
+    const c0 = Math.min(face, inner), c1 = Math.max(face, inner), H = info.orientation === 'H';
+    for(const p of pieces){
+      const a = Math.max(info.from, H ? p.x0 : p.z0), b = Math.min(info.to, H ? p.x1 : p.z1);
+      if(b - a < 0.01 || c0 < (H ? p.z0 : p.x0) || c1 > (H ? p.z1 : p.x1)) continue;
+      if(H) walkSlopedCeilingPanel(a, b, c0, y(p, c0), c1, y(p, c1), 0.004, mat, group);
+      else walkSlopedCeilingPanel(c0, c1, a, y(p, a), b, y(p, b), 0.004, mat, group);
+    }
+  }
+}
+function addCeilingFaces(room, material, which){
   if(overlapsStairOpening(room, room.level)) return;   // 階段の上は吹き抜け
   const baseY = room.level === 1 ? LEVELS.fl1 : LEVELS.fl2;
   let pieces = room.level === 1 ? SLOPED_CEILING_PIECES.filter(p=>p.roomId === room.id) : [];
@@ -378,7 +448,7 @@ async function editCandidate(existing){
     color: el('input', {type: 'color', value: '#' + c.colorHex}),
     gloss: el('select', null, ...[[0.9, 'つや消し'], [0.6, 'ふつう'], [0.35, 'つやあり']].map(([v, l])=>
       el('option', {value: v, selected: Math.abs(c.roughness - v) < 0.13}, l))),
-    pattern: el('select', null, ...[['wood', '木目'], ['plain', '無地'], ['tile', 'タイル']].map(([v, l])=>
+    pattern: el('select', null, ...[['wood', '木目'], ['plain', '無地'], ['tile', 'タイル'], ['panel', '木の大判パネル（天井）']].map(([v, l])=>
       el('option', {value: v, selected: c.pattern === v}, l))),
     product: el('input', {type: 'checkbox', checked: c.status === 'product'}),
     note: el('input', {type: 'text', value: c.note || '', class: 'fin-input'}),
