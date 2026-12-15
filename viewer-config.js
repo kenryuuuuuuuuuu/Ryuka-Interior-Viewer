@@ -1,3 +1,3 @@
 // 閲覧版の印（scripts/build-viewer.mjs が書く）。web/viewer.js と web/finishes.js が見る。
-window.RYUKA_VIEWER = {"builtAt":"2026-12-15版","commit":"1b17810","dataSig":"9d602f52f2","album":true};
-try{ if(localStorage.getItem('ryuka-viewer-data-sig') !== "9d602f52f2"){ ["ryuka-finishes-draft-v2","ryuka-furniture-edits-v1","ryuka-furniture-added-v1","ryuka-furniture-deleted-v1","ryuka-door-window-edits-v1","ryuka-electrical-edits-v1","ryuka-electrical-added-v1","ryuka-electrical-deleted-v1"].forEach(function(k){ localStorage.removeItem(k); }); localStorage.setItem('ryuka-viewer-data-sig', "9d602f52f2"); } }catch(e){}
+window.RYUKA_VIEWER = {"builtAt":"2026-12-15版","commit":"3104511","dataSig":"e4a204412f","album":true};
+try{ if(localStorage.getItem('ryuka-viewer-data-sig') !== "e4a204412f"){ ["ryuka-finishes-draft-v2","ryuka-furniture-edits-v1","ryuka-furniture-added-v1","ryuka-furniture-deleted-v1","ryuka-door-window-edits-v1","ryuka-electrical-edits-v1","ryuka-electrical-added-v1","ryuka-electrical-deleted-v1"].forEach(function(k){ localStorage.removeItem(k); }); localStorage.setItem('ryuka-viewer-data-sig', "e4a204412f"); } }catch(e){}
