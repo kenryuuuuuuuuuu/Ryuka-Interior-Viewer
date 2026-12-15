@@ -209,8 +209,7 @@ const SLOPED_CEILING_PIECES = [
 ];
 
 const CEILING_BEAMS = [
-  { id:'beam-001', label:'化粧梁（西）', level:1, roomId:'room-1f-11', x:9, z0:2.76, z1:6.31, width:0.105, height:0.15, top0:3.664, top1:4.1965, color:'6f4a2f', roughness:0.7, status:'estimated' },
-  { id:'beam-002', label:'化粧梁（東）', level:1, roomId:'room-1f-11', x:10.6, z0:2.76, z1:6.31, width:0.105, height:0.15, top0:3.664, top1:4.1965, color:'6f4a2f', roughness:0.7, status:'estimated' },
+  { id:'beam-001', label:'一本木の梁', level:1, roomId:'room-1f-11', x:10.86, z0:2.76, z1:6.31, width:0.18, height:0.3, top0:3.664, top1:3.664, color:'6f4a2f', roughness:0.7, status:'estimated' },
 ];
 
 const STAIRS = [
